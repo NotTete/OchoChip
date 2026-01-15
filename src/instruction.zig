@@ -1,14 +1,42 @@
+//! CHIP-8 instruction encoding and decoding.
+//!
+//! This module defines a strongly-typed representation of the CHIP-8
+//! instruction set and provides facilities to encode instructions into
+//! 16-bit opcodes and decode opcodes back into structured instructions.
+//!
+//! Each instruction is represented as a tagged union variant, ensuring
+//! that only valid operand combinations are expressible at the type level.
+//!
+//! Note:
+//! - The legacy instruction `0x0NNN` (SYS addr) is intentionally excluded,
+//!   as it is unused by modern CHIP-8 programs.
+
+/// Errors that may occur while decoding a CHIP-8 instruction.
 pub const InstructionError = error{
+    /// The opcode does not correspond to any valid CHIP-8 instruction.
     InvalidInstruction,
 };
 
+/// A decoded CHIP-8 instruction.
+///
+/// This tagged union represents all supported CHIP-8 instructions in a
+/// structured and type-safe form.
 pub const Instruction = union(enum) {
     const Self = @This();
 
+    /// A single register operand (Vx).
     const SingleReg = struct { reg: u4 };
+
+    /// Two register operands (Vx, Vy).
     const DoubleReg = struct { reg1: u4, reg2: u4 };
+
+    /// A 12-bit memory address (NNN).
     const Addr = struct { addr: u12 };
+
+    /// A register and immediate value operand (Vx, NN).
     const RegVal = struct { reg: u4, value: u8 };
+
+    /// Two registers and a 4-bit value (Vx, Vy, N).
     const DoubleRegVal = struct { reg1: u4, reg2: u4, value: u4 };
 
     // Display instructions
@@ -29,7 +57,7 @@ pub const Instruction = union(enum) {
     cond_neq_rr: DoubleReg,
     cond_neq_key: SingleReg,
 
-    // Aritmethic instructions
+    // Arithmetic instructions
     set_val: RegVal,
     add_val: RegVal,
     set: DoubleReg,
@@ -61,8 +89,16 @@ pub const Instruction = union(enum) {
     set_sound: SingleReg,
     rand: RegVal,
 
+    /// Decode a 16-bit CHIP-8 opcode into a structured instruction.
+    ///
+    /// Parameters:
+    /// - `instruction`: The raw 16-bit opcode.
+    ///
+    /// Returns:
+    /// - A decoded `Instruction` on success.
+    /// - `InstructionError.InvalidInstruction` if the opcode does not match
+    ///   any supported CHIP-8 instruction pattern.
     pub fn decode(instruction: u16) InstructionError!Self {
-        // 0xXXXX => 0xABCD
         const a: u4 = @intCast(instruction >> 12 & 0xF);
         const b: u4 = @intCast(instruction >> 8 & 0xF);
         const c: u4 = @intCast(instruction >> 4 & 0xF);
@@ -111,9 +147,9 @@ pub const Instruction = union(enum) {
                     0x3 => return .{ .bit_xor = .{ .reg1 = b, .reg2 = c } },
                     0x4 => return .{ .add = .{ .reg1 = b, .reg2 = c } },
                     0x5 => return .{ .sub = .{ .reg1 = b, .reg2 = c } },
-                    0x6 => return .{ .shift_right = .{ .reg1 = c, .reg2 = 0 } }, // TODO: Configurable on config
+                    0x6 => return .{ .shift_right = .{ .reg1 = b, .reg2 = c } }, // TODO: Configurable on config
                     0x7 => return .{ .inv_sub = .{ .reg1 = b, .reg2 = c } },
-                    0xE => return .{ .shift_left = .{ .reg1 = c, .reg2 = 0 } },
+                    0xE => return .{ .shift_left = .{ .reg1 = b, .reg2 = c } },
                     else => return InstructionError.InvalidInstruction,
                 }
             },
@@ -160,36 +196,13 @@ pub const Instruction = union(enum) {
         }
     }
 
-    fn encode_addr(prefix: u4, instruction: Addr) u16 {
-        return (@as(u16, @intCast(prefix)) << 12) + instruction.addr;
-    }
-
-    fn encode_reg(prefix: u4, instruction: SingleReg, suffix: u8) u16 {
-        return (@as(u16, @intCast(prefix)) << 12) +
-            (@as(u16, @intCast(instruction.reg)) << 8) +
-            (@as(u16, @intCast(suffix)));
-    }
-
-    fn encode_double_reg(prefix: u4, instruction: DoubleReg, suffix: u4) u16 {
-        return (@as(u16, @intCast(prefix)) << 12) +
-            (@as(u16, @intCast(instruction.reg1)) << 8) +
-            (@as(u16, @intCast(instruction.reg2)) << 4) +
-            (@as(u16, @intCast(suffix)));
-    }
-
-    fn encode_double_reg_value(prefix: u4, instruction: DoubleRegVal) u16 {
-        return (@as(u16, @intCast(prefix)) << 12) +
-            (@as(u16, @intCast(instruction.reg1)) << 8) +
-            (@as(u16, @intCast(instruction.reg2)) << 4) +
-            (@as(u16, @intCast(instruction.value)));
-    }
-
-    fn encode_reg_value(prefix: u8, instruction: RegVal) u16 {
-        return (@as(u16, @intCast(prefix)) << 12) +
-            (@as(u16, @intCast(instruction.reg)) << 8) +
-            (@as(u16, @intCast(instruction.value)));
-    }
-
+    /// Encode a structured CHIP-8 instruction into a 16-bit opcode.
+    ///
+    /// Parameters:
+    /// - `self`: The CHIP-8 instruction to encode.
+    ///
+    /// Returns:
+    /// - The corresponding 16-bit CHIP-8 opcode.
     pub fn encode(self: Self) u16 {
         switch (self) {
             .clear => return 0x00E0,
@@ -225,9 +238,74 @@ pub const Instruction = union(enum) {
             .get_delay => return encode_reg(0xF, self.get_delay, 0x07),
             .set_delay => return encode_reg(0xF, self.set_delay, 0x15),
             .set_sound => return encode_reg(0xF, self.set_sound, 0x18),
-            .rand => return encode_reg_value(0xF, self.rand),
+            .rand => return encode_reg_value(0xC, self.rand),
         }
     }
+
+    /// Encode an address-based instruction with a 12-bit address (0xPNNN).
+    fn encode_addr(prefix: u4, instruction: Addr) u16 {
+        return (@as(u16, @intCast(prefix)) << 12) + instruction.addr;
+    }
+
+    /// Encode a single-register instruction (0xPXSS).
+    fn encode_reg(prefix: u4, instruction: SingleReg, suffix: u8) u16 {
+        return (@as(u16, @intCast(prefix)) << 12) +
+            (@as(u16, @intCast(instruction.reg)) << 8) +
+            (@as(u16, @intCast(suffix)));
+    }
+
+    /// Encode a double-register instruction (0xPXYS).
+    fn encode_double_reg(prefix: u4, instruction: DoubleReg, suffix: u4) u16 {
+        return (@as(u16, @intCast(prefix)) << 12) +
+            (@as(u16, @intCast(instruction.reg1)) << 8) +
+            (@as(u16, @intCast(instruction.reg2)) << 4) +
+            (@as(u16, @intCast(suffix)));
+    }
+
+    /// Encode a double-register instruction with a 4-bit immediate (0xPXYN).
+    fn encode_double_reg_value(prefix: u4, instruction: DoubleRegVal) u16 {
+        return (@as(u16, @intCast(prefix)) << 12) +
+            (@as(u16, @intCast(instruction.reg1)) << 8) +
+            (@as(u16, @intCast(instruction.reg2)) << 4) +
+            (@as(u16, @intCast(instruction.value)));
+    }
+
+    /// Encode a register + 8-bit immediate instruction (0xPXNN).
+    fn encode_reg_value(prefix: u4, instruction: RegVal) u16 {
+        return (@as(u16, @intCast(prefix)) << 12) +
+            (@as(u16, @intCast(instruction.reg)) << 8) +
+            (@as(u16, @intCast(instruction.value)));
+    }
 };
+
+test "Encode instructions" {
+    const instruction = Instruction{ .add_val = .{
+        .reg = 1,
+        .value = 0x64,
+    } };
+
+    const encoded_instruction: u16 = instruction.encode();
+
+    try std.testing.expectEqual(0x7164, encoded_instruction);
+}
+
+test "Decode instructions" {
+    const code: u16 = 0x7164;
+    const decoded_instruction: Instruction = try Instruction.decode(code);
+
+    const expected_instruction = Instruction{ .add_val = .{
+        .reg = 1,
+        .value = 0x64,
+    } };
+
+    try std.testing.expectEqual(expected_instruction, decoded_instruction);
+}
+
+test "Decode invalid instructions" {
+    const code: u16 = 0x812D;
+    const decoded: InstructionError!Instruction = Instruction.decode(code);
+
+    try std.testing.expectError(InstructionError.InvalidInstruction, decoded);
+}
 
 const std = @import("std");

@@ -1,6 +1,5 @@
 const std = @import("std");
 const Instruction = @import("instruction.zig").Instruction;
-const InstructionError = @import("instruction.zig").InstructionError;
 
 pub fn main() !void {
     const code = 0x1ABC;

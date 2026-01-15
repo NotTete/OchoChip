@@ -11,18 +11,18 @@
 //! - The legacy instruction `0x0NNN` (SYS addr) is intentionally excluded,
 //!   as it is unused by modern CHIP-8 programs.
 
-/// Errors that may occur while decoding a CHIP-8 instruction.
-pub const InstructionError = error{
-    /// The opcode does not correspond to any valid CHIP-8 instruction.
-    InvalidInstruction,
-};
-
 /// A decoded CHIP-8 instruction.
 ///
 /// This tagged union represents all supported CHIP-8 instructions in a
 /// structured and type-safe form.
 pub const Instruction = union(enum) {
     const Self = @This();
+
+    /// Errors that may occur while decoding a CHIP-8 instruction.
+    pub const Error = error{
+        /// The opcode does not correspond to any valid CHIP-8 instruction.
+        InvalidInstruction,
+    };
 
     /// A single register operand (Vx).
     const SingleReg = struct { reg: u4 };
@@ -98,7 +98,7 @@ pub const Instruction = union(enum) {
     /// - A decoded `Instruction` on success.
     /// - `InstructionError.InvalidInstruction` if the opcode does not match
     ///   any supported CHIP-8 instruction pattern.
-    pub fn decode(instruction: u16) InstructionError!Self {
+    pub fn decode(instruction: u16) Instruction.Error!Self {
         const a: u4 = @intCast(instruction >> 12 & 0xF);
         const b: u4 = @intCast(instruction >> 8 & 0xF);
         const c: u4 = @intCast(instruction >> 4 & 0xF);
@@ -111,7 +111,7 @@ pub const Instruction = union(enum) {
                 } else if (instruction == 0x00EE) {
                     return .{ .ret = {} };
                 } else {
-                    return InstructionError.InvalidInstruction;
+                    return Instruction.Error.InvalidInstruction;
                 }
             },
             0x1 => {
@@ -128,7 +128,7 @@ pub const Instruction = union(enum) {
             },
             0x5 => {
                 if (d != 0) {
-                    return InstructionError.InvalidInstruction;
+                    return Instruction.Error.InvalidInstruction;
                 } else {
                     return .{ .cond_rr = .{ .reg1 = b, .reg2 = c } };
                 }
@@ -150,12 +150,12 @@ pub const Instruction = union(enum) {
                     0x6 => return .{ .shift_right = .{ .reg1 = b, .reg2 = c } }, // TODO: Configurable on config
                     0x7 => return .{ .inv_sub = .{ .reg1 = b, .reg2 = c } },
                     0xE => return .{ .shift_left = .{ .reg1 = b, .reg2 = c } },
-                    else => return InstructionError.InvalidInstruction,
+                    else => return Instruction.Error.InvalidInstruction,
                 }
             },
             0x9 => {
                 if (d != 0) {
-                    return InstructionError.InvalidInstruction;
+                    return Instruction.Error.InvalidInstruction;
                 } else {
                     return .{ .cond_neq_rr = .{ .reg1 = b, .reg2 = c } };
                 }
@@ -176,7 +176,7 @@ pub const Instruction = union(enum) {
                 switch (instruction & 0xFF) {
                     0x9E => return .{ .cond_key = .{ .reg = b } },
                     0xA1 => return .{ .cond_neq_key = .{ .reg = b } },
-                    else => return InstructionError.InvalidInstruction,
+                    else => return Instruction.Error.InvalidInstruction,
                 }
             },
             0xF => {
@@ -190,7 +190,7 @@ pub const Instruction = union(enum) {
                     0x33 => return .{ .bcd = .{ .reg = b } },
                     0x55 => return .{ .dump = .{ .reg = b } },
                     0x65 => return .{ .load = .{ .reg = b } },
-                    else => return InstructionError.InvalidInstruction,
+                    else => return Instruction.Error.InvalidInstruction,
                 }
             },
         }
@@ -303,9 +303,9 @@ test "Decode instructions" {
 
 test "Decode invalid instructions" {
     const code: u16 = 0x812D;
-    const decoded: InstructionError!Instruction = Instruction.decode(code);
+    const decoded: Instruction.Error!Instruction = Instruction.decode(code);
 
-    try std.testing.expectError(InstructionError.InvalidInstruction, decoded);
+    try std.testing.expectError(Instruction.Error.InvalidInstruction, decoded);
 }
 
 const std = @import("std");

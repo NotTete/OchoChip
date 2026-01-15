@@ -384,7 +384,7 @@ test "Decode invalid instructions" {
 
     for (codes) |code| {
         const decoded_instruction = Instruction.decode(code);
-        try std.testing.expectError(InstructionError.InvalidInstruction, decoded_instruction);
+        try std.testing.expectError(Instruction.Error.InvalidInstruction, decoded_instruction);
     }
 }
 
@@ -392,4 +392,3 @@ const std = @import("std");
 
 const instr = @import("instruction.zig");
 const Instruction = instr.Instruction;
-const InstructionError = instr.InstructionError;
